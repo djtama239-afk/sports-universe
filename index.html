@@ -1,0 +1,369 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sports Universe</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#080d17;color:white;font-family:Arial,sans-serif}
+canvas{display:block}
+#menu{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:linear-gradient(90deg,rgba(3,8,18,.9),rgba(3,8,18,.35))}
+.panel{width:min(440px,90vw);padding:35px;background:rgba(10,17,31,.94);border:1px solid #34435a;border-radius:18px;box-shadow:0 20px 80px #0009}
+h1{font-size:42px;margin:0 0 8px;letter-spacing:2px}
+.sub{color:#9eabc0;margin-bottom:28px}
+button{width:100%;padding:15px;margin-top:12px;border:0;border-radius:9px;background:#35d07f;color:#06130c;font-weight:bold;font-size:16px;cursor:pointer}
+button:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.secondary{background:#26364e;color:white}
+#hud{position:fixed;inset:0;z-index:2;pointer-events:none;display:none}
+#top{position:absolute;top:18px;left:20px;background:#081321cc;padding:12px 16px;border:1px solid #ffffff25;border-radius:10px}
+#help{position:absolute;bottom:18px;left:20px;background:#081321cc;padding:12px 16px;border-radius:10px;color:#d7e1ef;font-size:13px;line-height:1.7}
+#back{position:absolute;top:18px;right:20px;width:auto;padding:12px 18px;pointer-events:auto;background:#26364e;color:white}
+#crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:24px;color:#ffffff80}
+.small{font-size:12px;color:#9eabc0;margin-top:18px;line-height:1.5}
+</style>
+</head>
+<body>
+<div id="menu">
+  <div class="panel">
+    <h1>SPORTS UNIVERSE</h1>
+    <div class="sub">YOUR GAME. YOUR WORLD.</div>
+    <div id="home">
+      <button id="play">PLAY</button>
+      <div class="small">Explore the locker room and step into the game.</div>
+    </div>
+    <div id="sports" style="display:none">
+      <h2>CHOOSE YOUR SPORT</h2>
+      <button id="soccer">SOCCER</button>
+      <button class="secondary" id="backHome">BACK</button>
+      <div class="small">More sports coming later.</div>
+    </div>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="top"><b>SPORTS UNIVERSE</b><br><span id="mode">LOCKER ROOM</span></div>
+  <button id="back" style="display:none">BACK TO MENU</button>
+  <div id="help">W A S D  Move<br>SHIFT  Sprint<br>Hold left mouse and drag  Rotate camera<br>SPACE  Kick ball (soccer)</div>
+  <div id="crosshair">+</div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9bb6c9);
+scene.fog = new THREE.Fog(0x9bb6c9, 22, 65);
+
+const camera = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, .1, 150);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xdceeff,0x46505b,2));
+const sun = new THREE.DirectionalLight(0xffffff,2.5);
+sun.position.set(-8,15,8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+scene.add(sun);
+
+const room = new THREE.Group();
+const pitch = new THREE.Group();
+scene.add(room);
+
+const mat = (color,roughness=.8)=>new THREE.MeshStandardMaterial({color,roughness});
+const floorMat=mat(0x68747d), wallMat=mat(0xb9c3ca), lockerMat=mat(0x263d55), benchMat=mat(0x79583c);
+const darkMat=mat(0x111b29), whiteMat=mat(0xf0f3f5), skinMat=mat(0x9b6547), shirtMat=mat(0x172e68), shortsMat=mat(0x101b35);
+
+function box(parent,w,h,d,x,y,z,material){
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
+  mesh.position.set(x,y,z); mesh.castShadow=true; mesh.receiveShadow=true;
+  parent.add(mesh); return mesh;
+}
+function cylinder(parent,r1,r2,h,x,y,z,material){
+  const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,12),material);
+  mesh.position.set(x,y,z); mesh.castShadow=true; parent.add(mesh); return mesh;
+}
+
+const obstacles=[];
+function addObstacle(x,z,w,d){
+  obstacles.push({x,z,w,d});
+}
+
+function makeRoom(){
+  room.clear(); obstacles.length=0;
+  box(room,30,.3,30,0,-.2,0,floorMat);
+  box(room,30,7,.3,0,3.3,-15,wallMat);
+  box(room,30,7,.3,0,3.3,15,wallMat);
+  box(room,.3,7,30,-15,3.3,0,wallMat);
+  box(room,.3,7,30,15,3.3,0,wallMat);
+  box(room,30,.25,30,0,6.8,0,mat(0x46515e));
+
+  // Lockers along both sides
+  for(let side of [-1,1]){
+    for(let i=0;i<7;i++){
+      const x=side*12.5, z=-10+i*3.2;
+      box(room,1.7,3,2.5,x,1.5,z,lockerMat);
+      box(room,.12,2.5,2.1,x-side*.88,1.5,z,mat(0x45627c));
+      for(let k=0;k<3;k++) box(room,.04,.08,.08,x-side*.95,2.3-k*.35,z-.7,whiteMat);
+      addObstacle(x,z,2,2.8);
+    }
+  }
+  // Benches
+  for(let z of [-5,1,7]){
+    box(room,5,.25,1.2,0,.8,z,benchMat);
+    for(let x of [-2,2]) box(room,.18,.8,.18,x,.4,z, darkMat);
+    addObstacle(0,z,5.2,1.5);
+  }
+  // Ceiling lights
+  for(let z of [-9,0,9]){
+    box(room,4,.12,.5,0,6.55,z,whiteMat);
+  }
+}
+
+function makePitch(){
+  pitch.clear();
+  box(pitch,100,.3,70,0,-.2,0,mat(0x287b43));
+  const lineMat=mat(0xffffff);
+  box(pitch, .12,.025,60,0,.0,0,lineMat);
+  box(pitch,90,.025,.12,0,.0,0,lineMat);
+  // Center circle
+  const ring=new THREE.Mesh(new THREE.RingGeometry(9.8,10,.80),lineMat);
+  ring.rotation.x=-Math.PI/2; ring.position.y=.02; pitch.add(ring);
+  // Goals
+  for(let x of [-44,44]){
+    box(pitch,.25,4,12,x,2,0,whiteMat);
+    box(pitch,4,.2,12,x+(x<0?2:-2),4,0,whiteMat);
+    box(pitch,4,4,.2,x+(x<0?4:-4),2,0,whiteMat);
+  }
+  scene.add(pitch);
+}
+
+function makeLimb(parent,length,radius,material){
+  const pivot=new THREE.Group();
+  parent.add(pivot);
+  const limb=cylinder(pivot,radius*.8,radius,length,0,-length/2,0,material);
+  limb.position.y=-length/2;
+  const joint=new THREE.Mesh(new THREE.SphereGeometry(radius*1.05,12,10),material);
+  joint.position.y=-length; pivot.add(joint);
+  return pivot;
+}
+
+const player=new THREE.Group();
+scene.add(player);
+const body=new THREE.Group();
+player.add(body);
+const torso=box(body,.85,1.15,.42,0,1.95,0,shirtMat);
+const neck=cylinder(body,.14,.14,.2,0,2.62,0,skinMat);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.34,20,16),skinMat);
+head.position.set(0,2.98,0); head.castShadow=true; body.add(head);
+const hair=new THREE.Mesh(new THREE.SphereGeometry(.35,16,10,0,Math.PI*2,0,Math.PI*.55),darkMat);
+hair.position.set(0,3.08,0); body.add(hair);
+const leftArm=makeLimb(body,.85,.14,shirtMat); leftArm.position.set(-.57,2.4,0);
+const rightArm=makeLimb(body,.85,.14,shirtMat); rightArm.position.set(.57,2.4,0);
+const leftLeg=makeLimb(body,.95,.19,shortsMat); leftLeg.position.set(-.23,1.35,0);
+const rightLeg=makeLimb(body,.95,.19,shortsMat); rightLeg.position.set(.23,1.35,0);
+const leftShoe=box(body,.25,.16,.42,.23,.12,.1,darkMat);
+const rightShoe=box(body,.25,.16,.42,-.23,.12,.1,darkMat);
+player.position.set(0,0,4);
+
+const nameTag=document.createElement('div');
+nameTag.textContent='PLAYER 1';
+nameTag.style.cssText='position:fixed;z-index:3;color:white;font:bold 12px Arial;text-shadow:0 2px 5px black;pointer-events:none;display:none';
+document.body.appendChild(nameTag);
+
+const ball=new THREE.Mesh(new THREE.SphereGeometry(.45,24,18),mat(0xf4f4f4,.45));
+ball.castShadow=true;
+scene.add(ball);
+const ballVelocity=new THREE.Vector3();
+let inSoccer=false, menuOpen=true;
+let yaw=0, pitchAngle=.22, dragging=false, lastX=0,lastY=0;
+let walkTime=0;
+const keys={};
+
+function setRoom(){
+  if(pitch.parent) scene.remove(pitch);
+  if(!room.parent) scene.add(room);
+  room.visible=true; pitch.visible=false;
+  player.position.set(0,0,4);
+  ball.visible=false;
+  inSoccer=false;
+  scene.background.set(0x9bb6c9);
+  scene.fog.color.set(0x9bb6c9);
+  document.getElementById('mode').textContent='LOCKER ROOM';
+}
+function setSoccer(){
+  room.visible=false;
+  if(!pitch.parent) makePitch();
+  pitch.visible=true;
+  player.position.set(0,0,15);
+  ball.position.set(0,.45,8);
+  ballVelocity.set(0,0,0);
+  ball.visible=true;
+  inSoccer=true;
+  scene.background.set(0x83b9dc);
+  scene.fog.color.set(0x83b9dc);
+  document.getElementById('mode').textContent='SOCCER PRACTICE';
+}
+
+function blocked(x,z){
+  if(inSoccer) return Math.abs(x)>48 || Math.abs(z)>33;
+  if(Math.abs(x)>13.8 || Math.abs(z)>13.8) return true;
+  for(const o of obstacles){
+    if(Math.abs(x-o.x)<o.w/2+.55 && Math.abs(z-o.z)<o.d/2+.55) return true;
+  }
+  return false;
+}
+
+function updatePlayer(dt){
+  const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+  const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+  const move=new THREE.Vector3();
+  if(keys.KeyW||keys.ArrowUp) move.add(forward);
+  if(keys.KeyS||keys.ArrowDown) move.sub(forward);
+  if(keys.KeyD||keys.ArrowRight) move.add(right);
+  if(keys.KeyA||keys.ArrowLeft) move.sub(right);
+  const moving=move.lengthSq()>0;
+  const sprint=moving&&(keys.ShiftLeft||keys.ShiftRight);
+  if(moving){
+    move.normalize();
+    const speed=sprint?9:5;
+    const nx=player.position.x+move.x*speed*dt;
+    const nz=player.position.z+move.z*speed*dt;
+    if(!blocked(nx,player.position.z)) player.position.x=nx;
+    if(!blocked(player.position.x,nz)) player.position.z=nz;
+    player.rotation.y=Math.atan2(move.x,move.z);
+  }
+  if(moving){
+    walkTime+=dt*(sprint?13:8);
+    const swing=Math.sin(walkTime)* (sprint?.85:.55);
+    leftLeg.rotation.x=swing;
+    rightLeg.rotation.x=-swing;
+    leftArm.rotation.x=-swing*.8;
+    rightArm.rotation.x=swing*.8;
+    body.position.y=Math.abs(Math.sin(walkTime*2))*(sprint?.09:.035);
+  }else{
+    leftLeg.rotation.x*=.8; rightLeg.rotation.x*=.8;
+    leftArm.rotation.x*=.8; rightArm.rotation.x*=.8;
+    body.position.y*=.8;
+  }
+  if(inSoccer){
+    const dx=ball.position.x-player.position.x;
+    const dz=ball.position.z-player.position.z;
+    if(keys.Space && !spaceWasDown && Math.hypot(dx,dz)<2.2){
+      const kick=new THREE.Vector3(Math.sin(player.rotation.y),0,Math.cos(player.rotation.y));
+      ballVelocity.add(kick.multiplyScalar(13));
+      ballVelocity.y=3;
+    }
+  }
+}
+
+let spaceWasDown=false;
+function updateBall(dt){
+  if(!inSoccer)return;
+  ballVelocity.y-=9.8*dt;
+  ball.position.addScaledVector(ballVelocity,dt);
+  if(ball.position.y<.45){ball.position.y=.45;ballVelocity.y*=-.35;}
+  ballVelocity.x*=Math.pow(.985,dt*60);
+  ballVelocity.z*=Math.pow(.985,dt*60);
+  ball.rotation.x+=ballVelocity.z*dt*2;
+  ball.rotation.z-=ballVelocity.x*dt*2;
+  if(Math.abs(ball.position.x)>48)ballVelocity.x*=-.7;
+  if(Math.abs(ball.position.z)>33)ballVelocity.z*=-.7;
+}
+
+function updateCamera(dt){
+  const target=new THREE.Vector3(player.position.x,player.position.y+1.7,player.position.z);
+  const distance=7.5;
+  const horizontal=Math.cos(pitchAngle)*distance;
+  const desired=new THREE.Vector3(
+    target.x+Math.sin(yaw)*horizontal,
+    target.y+Math.sin(pitchAngle)*distance+1,
+    target.z+Math.cos(yaw)*horizontal
+  );
+  camera.position.lerp(desired,1-Math.pow(.001,dt));
+  camera.lookAt(target);
+}
+
+function updateName(){
+  const p=player.position.clone();p.y+=3.7;p.project(camera);
+  nameTag.style.left=((p.x*.5+.5)*innerWidth)+'px';
+  nameTag.style.top=((-p.y*.5+.5)*innerHeight)+'px';
+  nameTag.style.transform='translate(-50%,-50%)';
+  nameTag.style.display=menuOpen?'none':'block';
+}
+
+renderer.domElement.addEventListener('pointerdown',e=>{
+  if(e.button===0){dragging=true;lastX=e.clientX;lastY=e.clientY;}
+});
+window.addEventListener('pointerup',()=>dragging=false);
+window.addEventListener('pointermove',e=>{
+  if(!dragging||menuOpen)return;
+  const dx=e.clientX-lastX,dy=e.clientY-lastY;
+  yaw-=dx*.006;
+  pitchAngle=Math.max(-.15,Math.min(.8,pitchAngle+dy*.004));
+  lastX=e.clientX;lastY=e.clientY;
+});
+window.addEventListener('keydown',e=>{
+  keys[e.code]=true;
+  if(e.code==='Space')e.preventDefault();
+});
+window.addEventListener('keyup',e=>keys[e.code]=false);
+
+document.getElementById('play').onclick=()=>{
+  document.getElementById('home').style.display='none';
+  document.getElementById('sports').style.display='block';
+};
+document.getElementById('backHome').onclick=()=>{
+  document.getElementById('sports').style.display='none';
+  document.getElementById('home').style.display='block';
+};
+document.getElementById('soccer').onclick=()=>{
+  setSoccer();
+  menuOpen=false;
+  document.getElementById('menu').style.display='none';
+  document.getElementById('hud').style.display='block';
+  document.getElementById('back').style.display='block';
+};
+document.getElementById('back').onclick=()=>{
+  menuOpen=true;
+  setRoom();
+  document.getElementById('menu').style.display='flex';
+  document.getElementById('home').style.display='block';
+  document.getElementById('sports').style.display='none';
+  document.getElementById('hud').style.display='none';
+};
+
+makeRoom();
+setRoom();
+camera.position.set(0,5,13);
+camera.lookAt(0,1,0);
+
+let previous=performance.now();
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt=Math.min((now-previous)/1000,.04);
+  previous=now;
+  updatePlayer(dt);
+  updateBall(dt);
+  updateCamera(dt);
+  updateName();
+  spaceWasDown=!!keys.Space;
+  renderer.render(scene,camera);
+}
+requestAnimationFrame(animate);
+
+window.addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
+```
